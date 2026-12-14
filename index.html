@@ -61,11 +61,14 @@
         .registrar-tag { font-size: 12px; color: #94a3b8; background: #f8fafc; padding: 3px 8px; border-radius: 4px; border: 1px solid #e2e8f0; flex-shrink: 0; }
 
         .hw-bar-item { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 5px solid #2563eb; padding: 14px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-        .hw-info-title { font-weight: bold; font-size: 16px; color: #1e293b; }
+        .hw-info-title { font-weight: bold; font-size: 16px; color: #1e293b; cursor: pointer; }
+        .hw-info-title:hover { color: #2563eb; text-decoration: underline; }
         .hw-info-sub { font-size: 13px; color: #64748b; margin-top: 3px; }
 
         .clickable-student { padding: 14px 10px; border-radius: 10px; border: 2px solid #cbd5e1; text-align: center; cursor: pointer; user-select: none; transition: transform 0.1s; }
         .clickable-student:active { transform: scale(0.96); }
+        .clickable-student.readonly { cursor: default; }
+        .clickable-student.readonly:active { transform: none; }
         .status-not_submitted { background: #fef2f2; border-color: #ef4444; color: #991b1b; }
         .status-submitted { background: #f0fdf4; border-color: #22c55e; color: #166534; }
         .status-incomplete { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
@@ -141,13 +144,15 @@
         <div id="page3Content" style="display: none;">
             <div id="markingArea" class="card" style="display: none; border: 2px solid #2563eb;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
-                    <div style="font-weight:bold; font-size:18px; color:#1e293b;">✍️ 登記作業：<span id="currentHwTitle" style="color:#2563eb;"></span></div>
+                    <div style="font-weight:bold; font-size:18px; color:#1e293b;">
+                        <span id="markingModeLabel">✍️ 登記作業：</span><span id="currentHwTitle" style="color:#2563eb;"></span>
+                    </div>
                     <div style="display:flex; gap:8px;">
                         <button id="deleteHwInMarkingBtn" class="btn-danger" style="display:none;">🗑️ 刪除項目</button>
                         <button id="saveRecordsBtn" class="btn-primary">💾 儲存變更</button>
                     </div>
                 </div>
-                <div style="font-size:13px; color:#64748b; margin-bottom:12px;">點擊切換：❌未交 ➔ ✅已交 ➔ ⚠️有缺漏 ➔ 🔵請假</div>
+                <div id="markingModeHint" style="font-size:13px; color:#64748b; margin-bottom:12px;">點擊切換：❌未交 ➔ ✅已交 ➔ ⚠️有缺漏 ➔ 🔵請假</div>
                 <div class="student-grid" id="studentGrid"></div>
             </div>
 
@@ -193,7 +198,7 @@
             </div>
 
             <div style="font-size: 13px; color: #64748b; margin-bottom: 12px;">
-                💡 提示：點擊<strong>「座號與姓名」</strong>可進入個人缺交頁面快速消帳；點擊<strong>「單項作業」</strong>可進入全班登記頁。
+                💡 提示：點擊<strong>「座號與姓名」</strong>可進入個人缺交頁面快速消帳；點擊<strong>「單項作業」</strong>可查看全班該作業的繳交狀況。
             </div>
 
             <div id="studentMissingContainer" class="missing-grid"></div>
@@ -243,7 +248,7 @@
     import { getFirestore, collection, query, where, getDocs, getDoc, doc, setDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     // 🔴 請替換為您的 chinese class Firebase 金鑰 🔴
-  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+   // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
   apiKey: "AIzaSyDFzSAc08kJLlafPk-Ttb6zdlHvgMj05u8",
   authDomain: "chinese-class-12561.firebaseapp.com",
@@ -253,7 +258,7 @@ const firebaseConfig = {
   appId: "1:767545693381:web:4e4b0eed26e5fbda054cac",
   measurementId: "G-SRSMVT5SE0"
 };
-    const MENTOR_PIN = "8888";
+    const MENTOR_PIN = "8585"; // 導師密碼已更新為 8585
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
@@ -265,7 +270,7 @@ const firebaseConfig = {
     let currentStudents = [];
     let studentStates = {};
     let hwCreatedByMap = {};
-    let hwDateMap = {}; // 紀錄每項作業原本的建立日期
+    let hwDateMap = {};
     let cachedSummaryRecords = [];
     let quickModalEditingItems = [];
 
@@ -459,12 +464,9 @@ const firebaseConfig = {
         loadSummaryList();
     }
 
+    // 所有人皆可點擊作業名稱進入全班一覽表（非建立者為唯讀模式）
     window.jumpToEditHw = (hwName, registeredBy) => {
         const creator = hwCreatedByMap[hwName] || registeredBy || '導師';
-        if (!(isMentor || creator === currentUser)) {
-            alert(`⚠️ 「${hwName}」由 ${creator} 建立，僅建立者或導師可以進行登記與編輯！`);
-            return;
-        }
         switchToPage3();
         window.selectHw(hwName, creator);
     };
@@ -545,7 +547,7 @@ const firebaseConfig = {
             item.className = 'hw-bar-item';
             item.innerHTML = `
                 <div>
-                    <div class="hw-info-title">📖 [${dateStr}] ${hwName}</div>
+                    <div class="hw-info-title" onclick="window.selectHw('${hwName}', '${createdBy}')" title="點擊查看全班繳交狀況">📖 [${dateStr}] ${hwName}</div>
                     <div class="hw-info-sub">登記人：<strong>${createdBy}</strong></div>
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -553,7 +555,7 @@ const firebaseConfig = {
                         ? `<button style="padding:6px 12px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.selectHw('${hwName}', '${createdBy}')">登記</button>
                            <button style="padding:6px 12px; background:#d97706; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.renameHw('${hwName}')">編輯</button>
                            <button style="padding:6px 12px; background:#ef4444; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.deleteHw('${hwName}')">刪除</button>`
-                        : `<button style="padding:6px 12px; background:#cbd5e1; color:#64748b; border:none; border-radius:6px; cursor:not-allowed;" disabled>僅建立者可登記</button>`}
+                        : `<button style="padding:6px 12px; background:#64748b; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.selectHw('${hwName}', '${createdBy}')">👁️ 查看</button>`}
                 </div>
             `;
             container.appendChild(item);
@@ -596,20 +598,37 @@ const firebaseConfig = {
 
     document.getElementById('deleteHwInMarkingBtn').onclick = () => { if (currentHw) window.deleteHw(currentHw); };
 
+    // 支援唯讀查看與編輯模式
     window.selectHw = async (hwName, createdBy) => {
         const creator = createdBy || hwCreatedByMap[hwName] || '導師';
-        if (!(isMentor || creator === currentUser)) {
-            alert(`⚠️ 「${hwName}」由 ${creator} 建立，您沒有權限登記或修改此作業！`);
-            document.getElementById('markingArea').style.display = 'none';
-            return;
-        }
+        const canManage = isMentor || creator === currentUser;
+
         currentHw = hwName;
         currentHwCreatedBy = creator;
         document.getElementById('currentHwTitle').innerText = hwName;
+
         const markingArea = document.getElementById('markingArea');
+        const modeLabel = document.getElementById('markingModeLabel');
+        const modeHint = document.getElementById('markingModeHint');
+        const deleteBtn = document.getElementById('deleteHwInMarkingBtn');
+        const saveBtn = document.getElementById('saveRecordsBtn');
+
+        if (canManage) {
+            markingArea.style.borderColor = '#2563eb';
+            modeLabel.innerText = '✍️ 登記作業：';
+            modeHint.innerText = '點擊切換：❌未交 ➔ ✅已交 ➔ ⚠️有缺漏 ➔ 🔵請假';
+            deleteBtn.style.display = 'inline-block';
+            saveBtn.style.display = 'inline-block';
+        } else {
+            markingArea.style.borderColor = '#94a3b8';
+            modeLabel.innerText = '👁️ 查看作業：';
+            modeHint.innerText = `唯讀模式（僅可查看全班繳交狀況，無法編輯｜登記人：${creator}）`;
+            deleteBtn.style.display = 'none';
+            saveBtn.style.display = 'none';
+        }
+
         markingArea.style.display = 'block';
         markingArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        document.getElementById('deleteHwInMarkingBtn').style.display = 'inline-block';
 
         const q = currentClass === "預設班級"
             ? query(collection(db, "records"), where("hwName", "==", hwName))
@@ -623,10 +642,13 @@ const firebaseConfig = {
     function renderStudentGrid() {
         const grid = document.getElementById('studentGrid');
         grid.innerHTML = '';
+        const creator = hwCreatedByMap[currentHw] || currentHwCreatedBy || '導師';
+        const canManage = isMentor || creator === currentUser;
+
         currentStudents.forEach(student => {
             const status = studentStates[student.seat] || 'not_submitted';
             const card = document.createElement('div');
-            card.className = `clickable-student status-${status}`;
+            card.className = `clickable-student status-${status}${canManage ? '' : ' readonly'}`;
             let statusText = "❌ 未交";
             if (status === 'submitted') statusText = "✅ 已交";
             if (status === 'incomplete') statusText = "⚠️ 缺漏";
@@ -637,19 +659,23 @@ const firebaseConfig = {
                 <div style="font-weight:bold; font-size:16px; margin:4px 0;">${student.name}</div>
                 <div style="font-size:12px; font-weight:bold;">${statusText}</div>
             `;
-            card.onclick = () => {
-                if (status === 'not_submitted') studentStates[student.seat] = 'submitted';
-                else if (status === 'submitted') studentStates[student.seat] = 'incomplete';
-                else if (status === 'incomplete') studentStates[student.seat] = 'leave';
-                else studentStates[student.seat] = 'not_submitted';
-                renderStudentGrid();
-            };
+            if (canManage) {
+                card.onclick = () => {
+                    if (status === 'not_submitted') studentStates[student.seat] = 'submitted';
+                    else if (status === 'submitted') studentStates[student.seat] = 'incomplete';
+                    else if (status === 'incomplete') studentStates[student.seat] = 'leave';
+                    else studentStates[student.seat] = 'not_submitted';
+                    renderStudentGrid();
+                };
+            }
             grid.appendChild(card);
         });
     }
 
-    // 儲存變更時保留作業原本的建立日期，不再覆蓋成今天
     document.getElementById('saveRecordsBtn').onclick = async () => {
+        const creator = hwCreatedByMap[currentHw] || currentHwCreatedBy || '導師';
+        if (!(isMentor || creator === currentUser)) return alert("⚠️ 您無權限儲存此作業的變更！");
+
         const batch = writeBatch(db);
         const hwDateStr = hwDateMap[currentHw] || formatDateYMD(new Date());
         currentStudents.forEach(s => {
@@ -778,7 +804,7 @@ const firebaseConfig = {
                 else if (item.status === 'leave') { icon = '🔵'; statusLabel = '請假'; textColor = '#1d4ed8'; }
 
                 return `
-                    <li class="missing-item" onclick="window.jumpToEditHw('${item.hwName}', '${item.registeredBy}')" title="點擊跳轉全班登記此作業">
+                    <li class="missing-item" onclick="window.jumpToEditHw('${item.hwName}', '${item.registeredBy}')" title="點擊查看全班此作業繳交狀況">
                         <div class="missing-info" style="color: ${textColor};">
                             <span>${icon}</span>
                             <span>[${item.displayDate || ''}] <strong>${item.hwName}</strong> (${statusLabel})</span>
