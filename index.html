@@ -4,15 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>作業繳交登記系統</title>
-    
     <link rel="icon" href="favicon.png" type="image/png">
-    <!-- SheetJS 用於讀取 Excel -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    
     <style>
         * { box-sizing: border-box; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: #f8fafc; margin: 0; padding: 20px; color: #1e293b; }
-        
         .container { max-width: 1050px; margin: 0 auto; }
         .card { background: white; padding: 22px; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #f1f5f9; }
         .page-title { text-align: center; color: #2563eb; font-size: 22px; font-weight: bold; margin-bottom: 20px; }
@@ -42,11 +38,19 @@
         .tab-item.active { color: #2563eb; }
         .tab-item.active::after { content: ''; position: absolute; bottom: -2px; left: 0; width: 100%; height: 3px; background: #2563eb; border-radius: 3px 3px 0 0; }
 
+        /* 總表控制列（排序與時段篩選） */
+        .filter-toolbar { background: white; padding: 14px 18px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; box-shadow: 0 2px 6px rgba(0,0,0,0.02); }
+        .filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .filter-group label { font-size: 14px; font-weight: bold; color: #475569; }
+        .filter-select, .filter-date { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #f8fafc; color: #1e293b; outline: none; }
+        .filter-select:focus, .filter-date:focus { border-color: #2563eb; background: white; }
+
         /* 缺交作業總表卡片 */
         .section-title { font-size: 18px; font-weight: bold; margin-bottom: 15px; display: flex; align-items: center; gap: 8px; }
         .student-item-card { background: white; border-radius: 12px; border: 1px solid #cbd5e1; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.03); display: flex; flex-direction: column; justify-content: space-between; }
-        
-        .student-header { background: #f8fafc; padding: 12px 16px; border-bottom: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: bold; }
+        .student-header { background: #f8fafc; padding: 12px 16px; border-bottom: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: bold; cursor: pointer; transition: background 0.15s; }
+        .student-header:hover { background: #eff6ff; }
+        .student-header:hover .student-name-text { color: #2563eb; text-decoration: underline; }
         .seat-badge { width: 30px; height: 30px; background: #2563eb; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
         
         .missing-list { list-style: none; padding: 0; margin: 0; }
@@ -67,8 +71,12 @@
         .status-incomplete { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
         .status-leave { background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; }
 
-        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 1000; }
-        .modal-content { background: white; padding: 25px; border-radius: 16px; width: 90%; max-width: 480px; }
+        /* 個人快速消帳項目 */
+        .quick-clear-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border: 2px solid #cbd5e1; border-radius: 10px; margin-bottom: 10px; cursor: pointer; user-select: none; transition: 0.15s; }
+        .quick-clear-item:active { transform: scale(0.98); }
+
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 1000; padding: 15px; }
+        .modal-content { background: white; padding: 24px; border-radius: 16px; width: 100%; max-width: 500px; max-height: 85vh; overflow-y: auto; box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
 
         @media (min-width: 768px) {
             body { padding: 30px; }
@@ -76,7 +84,6 @@
             .missing-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
             .student-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
         }
-
         @media (max-width: 767px) {
             body { padding: 10px; }
             .missing-grid { display: flex; flex-direction: column; gap: 12px; }
@@ -87,47 +94,36 @@
 <body>
 
 <div class="container">
-
-    <!-- 第一頁：選擇班級 + 匯入名單 -->
+    <!-- 第一頁：選擇班級 -->
     <div id="page1" class="card login-card-layout">
         <div class="page-title">🏫 步驟 1：請選擇班級</div>
-        
         <div id="classButtonsContainer" class="class-grid">
             <span style="color:#888;">正在讀取資料庫班級...</span>
         </div>
-
         <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 25px 0;">
         <button class="btn-upload" id="openImportModalBtn">📥 匯入新班級 Excel 學生名單</button>
     </div>
 
-    <!-- 第二頁：登入姓名與密碼 -->
+    <!-- 第二頁：登入 -->
     <div id="page2" class="card login-card-layout" style="display: none;">
         <div class="page-title">🔐 步驟 2：使用者登入</div>
-        
         <div style="text-align:center; font-weight:bold; margin-bottom:15px; color:#2563eb;">
             當前選擇班級：<span id="displaySelectedClass"></span>
         </div>
-
         <div class="form-group">
             <label>請選擇姓名 / 身份</label>
-            <select id="userSelect">
-                <!-- 動態注入導師與學生選項 -->
-            </select>
+            <select id="userSelect"></select>
         </div>
-        
         <div class="form-group">
-            <label id="pwdLabel">身分證末六碼 (密碼)</label>
+            <label>身分證末六碼 (密碼)</label>
             <input type="password" id="loginPasswordInput" placeholder="請輸入身分證末六碼">
         </div>
-        
         <button class="btn-primary" id="loginBtn" style="width:100%;">登入系統 👉</button>
         <button class="btn-secondary" id="backToPage1Btn">↺ 重新選擇班級</button>
     </div>
 
-    <!-- 儀表板：包含作業登記模式與缺交總表 -->
+    <!-- 儀表板 -->
     <div id="dashboard" style="display: none;">
-        
-        <!-- 頂部資訊欄 -->
         <div class="card user-header">
             <div class="user-info">
                 📍 <span id="headerClassText" style="color:#2563eb;"></span> | 
@@ -136,7 +132,6 @@
             <button class="btn-logout" id="logoutBtn">登出 / 切換</button>
         </div>
 
-        <!-- 頁籤導航 -->
         <div class="tab-bar">
             <div class="tab-item" id="tab3Btn">✏️ 作業登記模式</div>
             <div class="tab-item active" id="tab4Btn">📚 缺交作業總表</div>
@@ -144,12 +139,9 @@
 
         <!-- 作業登記模式 -->
         <div id="page3Content" style="display: none;">
-            
-            <!-- 學生登記勾選區 -->
             <div id="markingArea" class="card" style="display: none; border: 2px solid #2563eb;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
                     <div style="font-weight:bold; font-size:18px; color:#1e293b;">✍️ 登記作業：<span id="currentHwTitle" style="color:#2563eb;"></span></div>
-                    
                     <div style="display:flex; gap:8px;">
                         <button id="deleteHwInMarkingBtn" class="btn-danger" style="display:none;">🗑️ 刪除項目</button>
                         <button id="saveRecordsBtn" class="btn-primary">💾 儲存變更</button>
@@ -159,27 +151,73 @@
                 <div class="student-grid" id="studentGrid"></div>
             </div>
 
-            <!-- 作業項目管理 -->
             <div class="card">
                 <div class="section-title">📂 作業項目管理</div>
                 <div style="display: flex; gap: 8px; margin-bottom: 15px;">
                     <input type="text" id="newHwInput" placeholder="例如: 數學 / 數習" style="flex:1; padding:10px; border:1px solid #ccc; border-radius:6px;">
                     <button id="addHwBtn" class="btn-primary" style="padding:10px 18px;">＋ 新增</button>
                 </div>
-
                 <div id="hwBarsContainer"></div>
             </div>
-
         </div>
 
         <!-- 缺交作業總表 -->
         <div id="page4Content">
             <div class="section-title">📋 學生未完成清單</div>
-            <div id="studentMissingContainer" class="missing-grid">
-                <!-- 動態產生多欄缺交卡片 -->
-            </div>
-        </div>
 
+            <!-- 排序與時段篩選控制列 -->
+            <div class="filter-toolbar">
+                <div class="filter-group">
+                    <label for="summarySortSelect">排序方式：</label>
+                    <select id="summarySortSelect" class="filter-select">
+                        <option value="missing_desc">📊 依缺漏項目（由多到少）</option>
+                        <option value="seat_asc">🔢 依學生座號（由小到大）</option>
+                    </select>
+                </div>
+
+                <div class="filter-group">
+                    <label for="summaryPeriodSelect">呈現時段：</label>
+                    <select id="summaryPeriodSelect" class="filter-select">
+                        <option value="all">📅 全部時段</option>
+                        <option value="this_week">📆 本週</option>
+                        <option value="last_2_weeks">🗓️ 近兩週</option>
+                        <option value="this_month">🗓️ 本月</option>
+                        <option value="custom">🔍 自訂日期區間</option>
+                    </select>
+                    <div id="customDateRangeBox" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <input type="date" id="startDateInput" class="filter-date">
+                        <span style="color:#64748b; font-size:13px;">至</span>
+                        <input type="date" id="endDateInput" class="filter-date">
+                    </div>
+                </div>
+            </div>
+
+            <div style="font-size: 13px; color: #64748b; margin-bottom: 12px;">
+                💡 提示：點擊<strong>「座號與姓名」</strong>可進入個人缺交頁面快速消帳；點擊<strong>「單項作業」</strong>可進入全班登記頁。
+            </div>
+
+            <div id="studentMissingContainer" class="missing-grid"></div>
+        </div>
+    </div>
+</div>
+
+<!-- 個人缺交作業快速消帳 Modal -->
+<div class="modal-overlay" id="studentQuickModal">
+    <div class="modal-content">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:12px; margin-bottom:14px;">
+            <h3 style="margin:0; color:#1e293b; font-size:19px;">
+                🧑‍🎓 <span id="quickModalStudentTitle" style="color:#2563eb;"></span> 的缺交作業
+            </h3>
+            <button id="closeQuickModalTopBtn" style="background:none; border:none; font-size:20px; cursor:pointer; color:#64748b;">✖</button>
+        </div>
+        <div style="font-size:13px; color:#64748b; margin-bottom:14px;">
+            點擊下方作業切換狀態（切換為 <strong>✅ 已交</strong> 並儲存即可消除）：
+        </div>
+        <div id="quickModalItemsContainer"></div>
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px; border-top:1px solid #f1f5f9; padding-top:14px;">
+            <button class="btn-secondary" id="closeQuickModalBtn" style="width:auto; margin:0; padding:10px 18px;">取消</button>
+            <button class="btn-primary" id="saveQuickModalBtn">💾 儲存消帳變更</button>
+        </div>
     </div>
 </div>
 
@@ -191,10 +229,8 @@
             請確保 Excel 第一列欄位名稱精準包含：<br>
             <strong>班級</strong>、<strong>座號</strong>、<strong>姓名</strong>、<strong>密碼</strong> (可填身分證末六碼)
         </p>
-        
         <input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv" style="width:100%; margin:15px 0;">
         <div id="importStatusText" style="font-size:13px; margin-bottom:15px; font-weight:bold;"></div>
-
         <div style="display:flex; justify-content:flex-end; gap:10px;">
             <button class="btn-secondary" id="closeImportModalBtn" style="width:auto; margin:0;">取消</button>
             <button id="startImportBtn" class="btn-upload" style="width:auto;">開始匯入</button>
@@ -204,21 +240,20 @@
 
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, collection, query, where, getDocs, getDoc, doc, setDoc, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, query, where, getDocs, getDoc, doc, setDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
   // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
-  apiKey: "AIzaSyDFzSAc08kJLlafPk-Ttb6zdlHvgMj05u8",
-  authDomain: "chinese-class-12561.firebaseapp.com",
-  projectId: "chinese-class-12561",
-  storageBucket: "chinese-class-12561.firebasestorage.app",
-  messagingSenderId: "767545693381",
-  appId: "1:767545693381:web:4e4b0eed26e5fbda054cac",
-  measurementId: "G-SRSMVT5SE0"
+  apiKey: "AIzaSyBWyQkQ3maeT1fLTXzeENC00TdOWEfZ0MM",
+  authDomain: "class-checklist-acbb3.firebaseapp.com",
+  projectId: "class-checklist-acbb3",
+  storageBucket: "class-checklist-acbb3.firebasestorage.app",
+  messagingSenderId: "50418563088",
+  appId: "1:50418563088:web:3fc34a005910bee4d5b295",
+  measurementId: "G-JEPYMZVRN1"
 };
 
-    const MENTOR_PIN = "8585"; 
-
+    const MENTOR_PIN = "8888";
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
 
@@ -230,15 +265,22 @@ const firebaseConfig = {
     let currentStudents = [];
     let studentStates = {};
     let hwCreatedByMap = {};
+    let cachedSummaryRecords = []; // 快取總表紀錄供排序與篩選即時切換
+    let quickModalEditingItems = []; // 個人消帳視窗暫存資料
 
     function formatPassword(rawPwd) {
         if (!rawPwd) return "";
         let pwd = String(rawPwd).trim();
         if (pwd.endsWith('.0')) pwd = pwd.slice(0, -2);
-        if (/^\d+$/.test(pwd) && pwd.length < 6) {
-            pwd = pwd.padStart(6, '0');
-        }
+        if (/^\d+$/.test(pwd) && pwd.length < 6) pwd = pwd.padStart(6, '0');
         return pwd;
+    }
+
+    function formatDateYMD(dateObj) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
@@ -249,31 +291,21 @@ const firebaseConfig = {
         const container = document.getElementById('classButtonsContainer');
         try {
             const snap = await getDocs(collection(db, "students"));
-            
             const classSet = new Set();
-            let hasLegacyDataWithoutClass = false;
-
+            let hasLegacyData = false;
             snap.forEach(docSnap => {
                 const data = docSnap.data();
-                if (data.class) {
-                    classSet.add(data.class);
-                } else if (data.name) {
-                    hasLegacyDataWithoutClass = true;
-                }
+                if (data.class) classSet.add(data.class);
+                else if (data.name) hasLegacyData = true;
             });
-
-            if (hasLegacyDataWithoutClass) {
-                classSet.add("預設班級");
-            }
+            if (hasLegacyData) classSet.add("預設班級");
 
             const classes = Array.from(classSet).sort();
             container.innerHTML = '';
-
             if (classes.length === 0) {
                 container.innerHTML = '<span style="color:#888;">尚未匯入班級，請點擊下方按鈕上傳名單。</span>';
                 return;
             }
-
             classes.forEach(className => {
                 const btn = document.createElement('button');
                 btn.className = 'class-btn';
@@ -283,10 +315,11 @@ const firebaseConfig = {
             });
         } catch (e) {
             console.error(e);
-            container.innerHTML = '<span style="color:red;">讀取資料庫失敗，請確認已發布正確的 Rules 權限設定！</span>';
+            container.innerHTML = '<span style="color:red;">讀取資料庫失敗，請確認 Firebase Rules 權限設定！</span>';
         }
     }
 
+    // Excel 匯入
     const importModal = document.getElementById('importModal');
     document.getElementById('openImportModalBtn').onclick = () => importModal.style.display = 'flex';
     document.getElementById('closeImportModalBtn').onclick = () => importModal.style.display = 'none';
@@ -294,10 +327,8 @@ const firebaseConfig = {
     document.getElementById('startImportBtn').onclick = async () => {
         const fileInput = document.getElementById('excelFileInput');
         const statusText = document.getElementById('importStatusText');
-
         if (fileInput.files.length === 0) return alert("請先選擇 Excel 檔案！");
 
-        const file = fileInput.files[0];
         const reader = new FileReader();
         statusText.style.color = "blue";
         statusText.innerText = "資料讀取與寫入中...";
@@ -307,7 +338,6 @@ const firebaseConfig = {
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, { type: 'array' });
                 const json = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { raw: false });
-
                 const batch = writeBatch(db);
                 let count = 0;
 
@@ -320,12 +350,7 @@ const firebaseConfig = {
 
                     if (seat && name && pwd) {
                         const docId = `${className}_${seat.padStart(2, '0')}`;
-                        batch.set(doc(db, "students", docId), { 
-                            class: className,
-                            seat: Number(seat), 
-                            name: name,
-                            password: pwd 
-                        });
+                        batch.set(doc(db, "students", docId), { class: className, seat: Number(seat), name, password: pwd });
                         count++;
                     }
                 });
@@ -333,34 +358,25 @@ const firebaseConfig = {
                 await batch.commit();
                 statusText.style.color = "green";
                 statusText.innerText = `🎉 成功匯入 ${count} 筆學生名單與密碼！`;
-                setTimeout(() => {
-                    importModal.style.display = 'none';
-                    loadClassButtons();
-                }, 1200);
-
+                setTimeout(() => { importModal.style.display = 'none'; loadClassButtons(); }, 1200);
             } catch (err) {
                 console.error(err);
                 statusText.style.color = "red";
                 statusText.innerText = "❌ 匯入失敗，請確認欄位格式！";
             }
         };
-        reader.readAsArrayBuffer(file);
+        reader.readAsArrayBuffer(fileInput.files[0]);
     };
 
     async function selectClassAndGoToPage2(className) {
         currentClass = className;
         document.getElementById('displaySelectedClass').innerText = `${currentClass} 班`;
-
         const userSelect = document.getElementById('userSelect');
         userSelect.innerHTML = '<option value="mentor">🧑‍🏫 導師</option>';
 
-        let snap;
-        if (className === "預設班級") {
-            snap = await getDocs(collection(db, "students"));
-        } else {
-            const q = query(collection(db, "students"), where("class", "==", currentClass));
-            snap = await getDocs(q);
-        }
+        const snap = className === "預設班級"
+            ? await getDocs(collection(db, "students"))
+            : await getDocs(query(collection(db, "students"), where("class", "==", currentClass)));
 
         currentStudents = [];
         snap.forEach(docSnap => currentStudents.push(docSnap.data()));
@@ -392,32 +408,22 @@ const firebaseConfig = {
                 currentUser = "導師";
                 isMentor = true;
                 enterDashboard();
-            } else {
-                alert("❌ 導師密碼錯誤！");
-            }
+            } else alert("❌ 導師密碼錯誤！");
         } else {
             const student = currentStudents.find(s => String(s.seat) === String(selectedValue));
-            if (student) {
-                const inputPwd = formatPassword(rawInputPassword);
-                const dbPwd = formatPassword(student.password);
-                if (dbPwd && dbPwd === inputPwd) {
-                    currentUser = student.name;
-                    isMentor = false;
-                    enterDashboard();
-                } else {
-                    alert(`❌ 密碼錯誤！請確認身分證末六碼。`);
-                }
-            }
+            if (student && formatPassword(student.password) === formatPassword(rawInputPassword)) {
+                currentUser = student.name;
+                isMentor = false;
+                enterDashboard();
+            } else alert("❌ 密碼錯誤！請確認身分證末六碼。");
         }
     };
 
     function enterDashboard() {
         document.getElementById('page2').style.display = 'none';
         document.getElementById('dashboard').style.display = 'block';
-
         document.getElementById('headerClassText').innerText = `${currentClass} 班`;
         document.getElementById('headerUserText').innerText = isMentor ? `🧑‍🏫 ${currentUser}` : `🧑‍🎓 ${currentUser}`;
-
         switchToPage4();
     }
 
@@ -454,82 +460,58 @@ const firebaseConfig = {
 
     window.jumpToEditHw = (hwName, registeredBy) => {
         const creator = hwCreatedByMap[hwName] || registeredBy || '導師';
-        const canManage = isMentor || creator === currentUser;
-
-        if (!canManage) {
+        if (!(isMentor || creator === currentUser)) {
             alert(`⚠️ 「${hwName}」由 ${creator} 建立，僅建立者或導師可以進行登記與編輯！`);
             return;
         }
-
         switchToPage3();
         window.selectHw(hwName, creator);
     };
 
     window.renameHw = async (oldHwName) => {
         const creator = hwCreatedByMap[oldHwName] || '導師';
-        const canManage = isMentor || creator === currentUser;
-
-        if (!canManage) {
+        if (!(isMentor || creator === currentUser)) {
             alert(`⚠️ 您無權限修改由 ${creator} 建立的作業名稱！`);
             return;
         }
-
         const newHwName = prompt("請輸入新的作業名稱：", oldHwName);
         if (!newHwName || newHwName.trim() === "" || newHwName.trim() === oldHwName) return;
 
         const trimmedNewName = newHwName.trim();
         const batch = writeBatch(db);
-
         const oldHwRef = doc(db, "assignments", `${currentClass}_${oldHwName}`);
         const oldHwSnap = await getDoc(oldHwRef);
-        const oldData = oldHwSnap.exists() ? oldHwSnap.data() : { class: currentClass, createdBy: creator, dateStr: new Date().toISOString().split('T')[0] };
+        const oldData = oldHwSnap.exists() ? oldHwSnap.data() : { class: currentClass, createdBy: creator, dateStr: formatDateYMD(new Date()) };
 
-        const newHwRef = doc(db, "assignments", `${currentClass}_${trimmedNewName}`);
-        batch.set(newHwRef, {
-            ...oldData,
-            hwName: trimmedNewName
-        });
+        batch.set(doc(db, "assignments", `${currentClass}_${trimmedNewName}`), { ...oldData, hwName: trimmedNewName });
         batch.delete(oldHwRef);
 
-        let q;
-        if (currentClass === "預設班級") {
-            q = query(collection(db, "records"), where("hwName", "==", oldHwName));
-        } else {
-            q = query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", oldHwName));
-        }
+        const q = currentClass === "預設班級"
+            ? query(collection(db, "records"), where("hwName", "==", oldHwName))
+            : query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", oldHwName));
         
         const recSnap = await getDocs(q);
         recSnap.forEach(d => {
             const recData = d.data();
-            const newRecRef = doc(db, "records", `${currentClass}_${recData.seat}_${trimmedNewName}`);
-            batch.set(newRecRef, {
-                ...recData,
-                hwName: trimmedNewName
-            });
+            batch.set(doc(db, "records", `${currentClass}_${recData.seat}_${trimmedNewName}`), { ...recData, hwName: trimmedNewName });
             batch.delete(d.ref);
         });
 
         await batch.commit();
         alert(`🎉 作業已成功由「${oldHwName}」重新命名為「${trimmedNewName}」！`);
-
         if (currentHw === oldHwName) {
             currentHw = trimmedNewName;
             document.getElementById('currentHwTitle').innerText = trimmedNewName;
         }
-
         loadHomeworkBars();
         loadSummaryList();
     };
 
-    // 載入作業列表：由舊到新排序 (舊的在上，新的在下)
     async function loadHomeworkBars() {
         const container = document.getElementById('hwBarsContainer');
-        let q;
-        if (currentClass === "預設班級") {
-            q = query(collection(db, "assignments"));
-        } else {
-            q = query(collection(db, "assignments"), where("class", "==", currentClass));
-        }
+        const q = currentClass === "預設班級"
+            ? query(collection(db, "assignments"))
+            : query(collection(db, "assignments"), where("class", "==", currentClass));
 
         const snap = await getDocs(q);
         container.innerHTML = '';
@@ -542,8 +524,6 @@ const firebaseConfig = {
 
         let hwList = [];
         snap.forEach(d => hwList.push({ id: d.id, ...d.data() }));
-
-        // 依時間/日期由舊到新排序 (舊 ➔ 新)
         hwList.sort((a, b) => {
             const timeA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.dateStr || '1970-01-01').getTime();
             const timeB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.dateStr || '1970-01-01').getTime();
@@ -553,10 +533,8 @@ const firebaseConfig = {
         hwList.forEach(data => {
             const hwName = data.hwName;
             const createdBy = data.createdBy || '導師';
-            const dateStr = data.dateStr || '2026-09-25';
-
+            const dateStr = data.dateStr || formatDateYMD(new Date());
             hwCreatedByMap[hwName] = createdBy;
-
             const canManage = isMentor || createdBy === currentUser;
 
             const item = document.createElement('div');
@@ -568,16 +546,10 @@ const firebaseConfig = {
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     ${canManage 
-                        ? `<button style="padding:6px 12px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.selectHw('${hwName}', '${createdBy}')">登記</button>` 
+                        ? `<button style="padding:6px 12px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.selectHw('${hwName}', '${createdBy}')">登記</button>
+                           <button style="padding:6px 12px; background:#d97706; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.renameHw('${hwName}')">編輯</button>
+                           <button style="padding:6px 12px; background:#ef4444; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.deleteHw('${hwName}')">刪除</button>`
                         : `<button style="padding:6px 12px; background:#cbd5e1; color:#64748b; border:none; border-radius:6px; cursor:not-allowed;" disabled>僅建立者可登記</button>`}
-                    
-                    ${canManage 
-                        ? `<button style="padding:6px 12px; background:#d97706; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.renameHw('${hwName}')">編輯</button>` 
-                        : ''}
-
-                    ${canManage 
-                        ? `<button style="padding:6px 12px; background:#ef4444; color:white; border:none; border-radius:6px; cursor:pointer;" onclick="window.deleteHw('${hwName}')">刪除</button>` 
-                        : ''}
                 </div>
             `;
             container.appendChild(item);
@@ -587,17 +559,9 @@ const firebaseConfig = {
     document.getElementById('addHwBtn').onclick = async () => {
         const hwName = document.getElementById('newHwInput').value.trim();
         if (!hwName) return alert("請輸入作業名稱！");
-
-        const todayStr = new Date().toISOString().split('T')[0];
-
-        await setDoc(doc(db, "assignments", `${currentClass}_${hwName}`), { 
-            class: currentClass, 
-            hwName: hwName, 
-            dateStr: todayStr,
-            createdBy: currentUser,
-            createdAt: new Date() 
+        await setDoc(doc(db, "assignments", `${currentClass}_${hwName}`), {
+            class: currentClass, hwName, dateStr: formatDateYMD(new Date()), createdBy: currentUser, createdAt: new Date()
         });
-
         hwCreatedByMap[hwName] = currentUser;
         document.getElementById('newHwInput').value = '';
         loadHomeworkBars();
@@ -606,28 +570,16 @@ const firebaseConfig = {
 
     window.deleteHw = async (hwName) => {
         const creator = hwCreatedByMap[hwName] || '導師';
-        const canManage = isMentor || creator === currentUser;
-
-        if (!canManage) {
-            alert(`⚠️ 您無權限刪除由 ${creator} 建立的作業！`);
-            return;
-        }
-
+        if (!(isMentor || creator === currentUser)) return alert(`⚠️ 您無權限刪除由 ${creator} 建立的作業！`);
         if (!confirm(`確定要刪除「${hwName}」這項作業嗎？\n⚠️ 此操作將連同全班所有繳交紀錄與缺交總表項目一併刪除！`)) return;
 
         const batch = writeBatch(db);
         batch.delete(doc(db, "assignments", `${currentClass}_${hwName}`));
-
-        let q;
-        if (currentClass === "預設班級") {
-            q = query(collection(db, "records"), where("hwName", "==", hwName));
-        } else {
-            q = query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", hwName));
-        }
-
+        const q = currentClass === "預設班級"
+            ? query(collection(db, "records"), where("hwName", "==", hwName))
+            : query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", hwName));
         const recSnap = await getDocs(q);
         recSnap.forEach(d => batch.delete(d.ref));
-
         await batch.commit();
 
         alert(`已成功刪除「${hwName}」！`);
@@ -636,54 +588,39 @@ const firebaseConfig = {
         loadSummaryList();
     };
 
-    document.getElementById('deleteHwInMarkingBtn').onclick = () => {
-        if (currentHw) window.deleteHw(currentHw);
-    };
+    document.getElementById('deleteHwInMarkingBtn').onclick = () => { if (currentHw) window.deleteHw(currentHw); };
 
     window.selectHw = async (hwName, createdBy) => {
         const creator = createdBy || hwCreatedByMap[hwName] || '導師';
-        const canManage = isMentor || creator === currentUser;
-
-        if (!canManage) {
+        if (!(isMentor || creator === currentUser)) {
             alert(`⚠️ 「${hwName}」由 ${creator} 建立，您沒有權限登記或修改此作業！`);
             document.getElementById('markingArea').style.display = 'none';
             return;
         }
-
         currentHw = hwName;
         currentHwCreatedBy = creator;
-        
         document.getElementById('currentHwTitle').innerText = hwName;
-        
         const markingArea = document.getElementById('markingArea');
         markingArea.style.display = 'block';
         markingArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
         document.getElementById('deleteHwInMarkingBtn').style.display = 'inline-block';
 
-        let q;
-        if (currentClass === "預設班級") {
-            q = query(collection(db, "records"), where("hwName", "==", hwName));
-        } else {
-            q = query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", hwName));
-        }
-
+        const q = currentClass === "預設班級"
+            ? query(collection(db, "records"), where("hwName", "==", hwName))
+            : query(collection(db, "records"), where("class", "==", currentClass), where("hwName", "==", hwName));
         const snap = await getDocs(q);
         studentStates = {};
         snap.forEach(d => studentStates[d.data().seat] = d.data().status);
-
         renderStudentGrid();
     };
 
     function renderStudentGrid() {
         const grid = document.getElementById('studentGrid');
         grid.innerHTML = '';
-
         currentStudents.forEach(student => {
             const status = studentStates[student.seat] || 'not_submitted';
             const card = document.createElement('div');
             card.className = `clickable-student status-${status}`;
-
             let statusText = "❌ 未交";
             if (status === 'submitted') statusText = "✅ 已交";
             if (status === 'incomplete') statusText = "⚠️ 缺漏";
@@ -694,21 +631,11 @@ const firebaseConfig = {
                 <div style="font-weight:bold; font-size:16px; margin:4px 0;">${student.name}</div>
                 <div style="font-size:12px; font-weight:bold;">${statusText}</div>
             `;
-
             card.onclick = () => {
-                const creator = hwCreatedByMap[currentHw] || currentHwCreatedBy;
-                const canManage = isMentor || creator === currentUser;
-
-                if (!canManage) {
-                    alert("⚠️ 您無權限修改他人建立的作業繳交狀況！");
-                    return;
-                }
-
                 if (status === 'not_submitted') studentStates[student.seat] = 'submitted';
                 else if (status === 'submitted') studentStates[student.seat] = 'incomplete';
                 else if (status === 'incomplete') studentStates[student.seat] = 'leave';
                 else studentStates[student.seat] = 'not_submitted';
-
                 renderStudentGrid();
             };
             grid.appendChild(card);
@@ -716,56 +643,97 @@ const firebaseConfig = {
     }
 
     document.getElementById('saveRecordsBtn').onclick = async () => {
-        const creator = hwCreatedByMap[currentHw] || currentHwCreatedBy;
-        const canManage = isMentor || creator === currentUser;
-
-        if (!canManage) {
-            alert("⚠️ 您無權限儲存此作業的變更！");
-            return;
-        }
-
         const batch = writeBatch(db);
-        const todayStr = new Date().toISOString().split('T')[0];
-
+        const todayStr = formatDateYMD(new Date());
         currentStudents.forEach(s => {
             const status = studentStates[s.seat] || 'not_submitted';
-            const ref = doc(db, "records", `${currentClass}_${s.seat}_${currentHw}`);
-            batch.set(ref, {
-                class: currentClass,
-                seat: s.seat,
-                name: s.name,
-                hwName: currentHw,
-                status: status,
-                dateStr: todayStr,
-                registeredBy: currentUser
+            batch.set(doc(db, "records", `${currentClass}_${s.seat}_${currentHw}`), {
+                class: currentClass, seat: s.seat, name: s.name, hwName: currentHw, status, dateStr: todayStr, registeredBy: currentUser
             });
         });
-
         await batch.commit();
         alert(`🎉 「${currentHw}」登記已儲存！`);
         document.getElementById('markingArea').style.display = 'none';
         loadHomeworkBars();
     };
 
+    // ===== 1. & 3. 總表排序與時段篩選事件 =====
+    const summarySortSelect = document.getElementById('summarySortSelect');
+    const summaryPeriodSelect = document.getElementById('summaryPeriodSelect');
+    const customDateRangeBox = document.getElementById('customDateRangeBox');
+    const startDateInput = document.getElementById('startDateInput');
+    const endDateInput = document.getElementById('endDateInput');
+
+    summarySortSelect.onchange = renderSummaryList;
+    summaryPeriodSelect.onchange = () => {
+        customDateRangeBox.style.display = summaryPeriodSelect.value === 'custom' ? 'flex' : 'none';
+        renderSummaryList();
+    };
+    startDateInput.onchange = renderSummaryList;
+    endDateInput.onchange = renderSummaryList;
+
+    function isDateInSelectedPeriod(dateStr) {
+        const period = summaryPeriodSelect.value;
+        if (period === 'all') return true;
+        if (!dateStr) return false;
+
+        const now = new Date();
+        const todayStr = formatDateYMD(now);
+
+        if (period === 'this_week') {
+            const day = now.getDay() || 7; // 週一為 1，週日為 7
+            const monday = new Date(now);
+            monday.setDate(now.getDate() - day + 1);
+            return dateStr >= formatDateYMD(monday) && dateStr <= todayStr;
+        }
+        if (period === 'last_2_weeks') {
+            const twoWeeksAgo = new Date(now);
+            twoWeeksAgo.setDate(now.getDate() - 13);
+            return dateStr >= formatDateYMD(twoWeeksAgo) && dateStr <= todayStr;
+        }
+        if (period === 'this_month') {
+            const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            return dateStr >= monthStart && dateStr <= todayStr;
+        }
+        if (period === 'custom') {
+            const start = startDateInput.value;
+            const end = endDateInput.value;
+            if (start && dateStr < start) return false;
+            if (end && dateStr > end) return false;
+            return true;
+        }
+        return true;
+    }
+
     async function loadSummaryList() {
         const container = document.getElementById('studentMissingContainer');
         container.innerHTML = '<div style="color:#94a3b8; text-align:center; grid-column:1/-1;">資料載入中...</div>';
 
-        let q;
-        if (currentClass === "預設班級") {
-            q = query(collection(db, "records"));
-        } else {
-            q = query(collection(db, "records"), where("class", "==", currentClass));
-        }
+        // 同步載入作業建立者名單，確保權限判斷正確
+        const hwQ = currentClass === "預設班級"
+            ? query(collection(db, "assignments"))
+            : query(collection(db, "assignments"), where("class", "==", currentClass));
+        const hwSnap = await getDocs(hwQ);
+        hwCreatedByMap = {};
+        hwSnap.forEach(d => { hwCreatedByMap[d.data().hwName] = d.data().createdBy || '導師'; });
 
-        const snap = await getDocs(q);
+        const recQ = currentClass === "預設班級"
+            ? query(collection(db, "records"))
+            : query(collection(db, "records"), where("class", "==", currentClass));
+        const snap = await getDocs(recQ);
 
+        cachedSummaryRecords = [];
+        snap.forEach(d => cachedSummaryRecords.push({ docId: d.id, ...d.data() }));
+        renderSummaryList();
+    }
+
+    function renderSummaryList() {
+        const container = document.getElementById('studentMissingContainer');
         let map = {};
         currentStudents.forEach(s => map[s.seat] = { name: s.name, seat: s.seat, items: [], missingCount: 0 });
 
-        snap.forEach(d => {
-            const r = d.data();
-            if (r.status !== 'submitted' && map[r.seat]) {
+        cachedSummaryRecords.forEach(r => {
+            if (r.status !== 'submitted' && map[r.seat] && isDateInSelectedPeriod(r.dateStr)) {
                 map[r.seat].items.push(r);
                 if (r.status === 'not_submitted' || r.status === 'incomplete') {
                     map[r.seat].missingCount++;
@@ -774,18 +742,18 @@ const firebaseConfig = {
         });
 
         container.innerHTML = '';
-
         let studentList = Object.values(map).filter(s => s.missingCount > 0);
 
-        studentList.sort((a, b) => {
-            if (b.missingCount !== a.missingCount) {
-                return b.missingCount - a.missingCount;
-            }
-            return a.seat - b.seat;
-        });
+        // 依選擇的排序方式排列
+        const sortMode = summarySortSelect.value;
+        if (sortMode === 'seat_asc') {
+            studentList.sort((a, b) => a.seat - b.seat);
+        } else {
+            studentList.sort((a, b) => b.missingCount !== a.missingCount ? b.missingCount - a.missingCount : a.seat - b.seat);
+        }
 
         if (studentList.length === 0) {
-            container.innerHTML = '<div style="text-align:center; color:#22c55e; font-weight:bold; padding:30px; grid-column:1/-1;">🎉 本班目前沒有任何欠繳作業！</div>';
+            container.innerHTML = '<div style="text-align:center; color:#22c55e; font-weight:bold; padding:30px; grid-column:1/-1;">🎉 此時段內沒有任何欠繳作業！</div>';
             return;
         }
 
@@ -794,25 +762,15 @@ const firebaseConfig = {
             card.className = 'student-item-card';
 
             let itemsHtml = student.items.map(item => {
-                let icon = '❌';
-                let statusLabel = '未交';
-                let textColor = '#b91c1c';
-
-                if (item.status === 'incomplete') {
-                    icon = '⚠️';
-                    statusLabel = '有缺漏';
-                    textColor = '#b06000';
-                } else if (item.status === 'leave') {
-                    icon = '🔵';
-                    statusLabel = '請假';
-                    textColor = '#1d4ed8';
-                }
+                let icon = '❌', statusLabel = '未交', textColor = '#b91c1c';
+                if (item.status === 'incomplete') { icon = '⚠️'; statusLabel = '有缺漏'; textColor = '#b06000'; }
+                else if (item.status === 'leave') { icon = '🔵'; statusLabel = '請假'; textColor = '#1d4ed8'; }
 
                 return `
-                    <li class="missing-item" onclick="window.jumpToEditHw('${item.hwName}', '${item.registeredBy}')" title="點擊跳轉編輯此作業">
+                    <li class="missing-item" onclick="window.jumpToEditHw('${item.hwName}', '${item.registeredBy}')" title="點擊跳轉全班登記此作業">
                         <div class="missing-info" style="color: ${textColor};">
                             <span>${icon}</span>
-                            <span>[${item.dateStr || '2026-09-25'}] <strong>${item.hwName}</strong> (${statusLabel})</span>
+                            <span>[${item.dateStr || ''}] <strong>${item.hwName}</strong> (${statusLabel})</span>
                         </div>
                         <span class="registrar-tag">登記人: ${item.registeredBy || '導師'}</span>
                     </li>
@@ -820,21 +778,101 @@ const firebaseConfig = {
             }).join('');
 
             card.innerHTML = `
-                <div class="student-header">
+                <div class="student-header" onclick="window.openStudentQuickModal(${student.seat}, '${student.name}')" title="點擊進入 ${student.name} 的個人缺交頁面快速消帳">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <div class="seat-badge">${student.seat}</div>
-                        <div style="color:#0f172a;">${student.name}</div>
+                        <div class="student-name-text" style="color:#0f172a;">${student.name}</div>
                     </div>
                     <div style="font-size:13px; color:#ef4444; font-weight:bold; background:#fee2e2; padding:3px 10px; border-radius:12px;">缺 ${student.missingCount} 項</div>
                 </div>
-                <ul class="missing-list">
-                    ${itemsHtml}
-                </ul>
+                <ul class="missing-list">${itemsHtml}</ul>
             `;
             container.appendChild(card);
         });
     }
-</script>
 
+    // ===== 2. 個人缺交作業快速消帳 Modal =====
+    const studentQuickModal = document.getElementById('studentQuickModal');
+    const closeQuickModal = () => { studentQuickModal.style.display = 'none'; };
+    document.getElementById('closeQuickModalBtn').onclick = closeQuickModal;
+    document.getElementById('closeQuickModalTopBtn').onclick = closeQuickModal;
+
+    window.openStudentQuickModal = (seat, name) => {
+        document.getElementById('quickModalStudentTitle').innerText = `${seat}號 ${name}`;
+        quickModalEditingItems = cachedSummaryRecords
+            .filter(r => r.seat === seat && r.status !== 'submitted' && isDateInSelectedPeriod(r.dateStr))
+            .map(r => ({ ...r, originalStatus: r.status }));
+
+        renderQuickModalItems();
+        studentQuickModal.style.display = 'flex';
+    };
+
+    function renderQuickModalItems() {
+        const container = document.getElementById('quickModalItemsContainer');
+        container.innerHTML = '';
+
+        quickModalEditingItems.forEach((item, idx) => {
+            const creator = hwCreatedByMap[item.hwName] || item.registeredBy || '導師';
+            const canManage = isMentor || creator === currentUser;
+
+            let statusText = "❌ 未交";
+            if (item.status === 'submitted') statusText = "✅ 已交 (儲存後消除)";
+            if (item.status === 'incomplete') statusText = "⚠️ 缺漏";
+            if (item.status === 'leave') statusText = "🔵 請假";
+
+            const div = document.createElement('div');
+            div.className = `quick-clear-item status-${item.status}`;
+            if (!canManage) div.style.opacity = '0.6';
+
+            div.innerHTML = `
+                <div>
+                    <div style="font-weight:bold; font-size:15px;">[${item.dateStr || ''}] ${item.hwName}</div>
+                    <div style="font-size:12px; opacity:0.8; margin-top:2px;">登記人：${creator}</div>
+                </div>
+                <div style="font-weight:bold; font-size:14px; flex-shrink:0;">${statusText}</div>
+            `;
+
+            div.onclick = () => {
+                if (!canManage) {
+                    alert(`⚠️ 「${item.hwName}」由 ${creator} 建立，僅建立者或導師可以修改！`);
+                    return;
+                }
+                if (item.status === 'not_submitted') item.status = 'submitted';
+                else if (item.status === 'submitted') item.status = 'incomplete';
+                else if (item.status === 'incomplete') item.status = 'leave';
+                else item.status = 'not_submitted';
+                renderQuickModalItems();
+            };
+            container.appendChild(div);
+        });
+    }
+
+    document.getElementById('saveQuickModalBtn').onclick = async () => {
+        const changedItems = quickModalEditingItems.filter(item => item.status !== item.originalStatus);
+        if (changedItems.length === 0) {
+            closeQuickModal();
+            return;
+        }
+
+        const batch = writeBatch(db);
+        changedItems.forEach(item => {
+            const ref = doc(db, "records", item.docId);
+            batch.set(ref, {
+                class: item.class || currentClass,
+                seat: item.seat,
+                name: item.name,
+                hwName: item.hwName,
+                status: item.status,
+                dateStr: item.dateStr || formatDateYMD(new Date()),
+                registeredBy: item.registeredBy || currentUser
+            });
+        });
+
+        await batch.commit();
+        closeQuickModal();
+        alert(`🎉 已更新 ${changedItems.length} 筆作業狀態！`);
+        loadSummaryList();
+    };
+</script>
 </body>
 </html>
